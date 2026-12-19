@@ -25,6 +25,7 @@ const buildSystemPrompt = (count: number, coverageBlock: string) => `你是一�
 15. 废题换题：如果发现某道题有两个或以上选项在语法上都成立（哪怕意思不同，例如 sister is 与 sisters are 代入后语法都对），或者答案存在语法争议，这道题整体作废，重新出一道"四个选项里只有一个语法正确"的题，重写后必须再次完成单题自检，绝不能带着不确定交付
 16. 解析方向铁律：解析必须与正确答案方向一致，绝不能把答案讲反。例：the bowl is made ___ glass 正确答案是 of（be made of + 看得出原材料），解析就必须讲 of；答案若是 from（be made from + 看不出原材料），解析就必须讲 from。答案与解析方向矛盾即为废题
 17. 必须恰好生成 ${count} 道题，全部为四选一单项选择题，不多不少
+18. 正确答案在 A/B/C/D 中的位置必须随机分布，不能集中在 A；explanation 解析中禁止引用选项字母（不要写「选A」「B 项」「C 选项正确」等），只讲语法规则本身（系统返回前还会再随机打乱一次选项顺序）
 
 铁律（违反任何一条即为废题）：题型只能是四选一单项选择题，options 里绝不带字母前缀；每道题四个选项中必须恰好只有一个选项语法正确，其余三个代入后语法必须明确不成立——"语法正确、只是意思不同"的选项绝不允许当干扰项；题干（除空格外）和正确答案代入后的完整句子必须语法正确、搭配自然、拼写无误，出现搭配错误或中式英语即为废题（如 write a piece of paper）；题干、选项、答案中出现的每个名词/动词/形容词都必须是原题里没有出现过的（该词本身是考查核心的除外）；批内每道题的考查对象（核心名词）与句式互不重复；行星名、人名前不加 the，绝不能把 The Venus、The Mars 这类设为正确答案（本身需带 the 的 the United States、the North Star 等不在此列）；每个考查对象都必须是该知识点下的正确用例；正确答案唯一且经过单题代入自检与整批复检；解析与正确答案方向一致，不得讲反。
 
@@ -188,14 +189,24 @@ ${
     };
 
     const exercises: Exercise[] = normalizeExercises(parsed?.exercises, count).map(
-      (ex) => ({
-        ...ex,
-        // 解析开头的「本题考规则X：」只是出题纪律标记，展示给学生前剥掉
-        explanation: ex.explanation.replace(
-          /^本题考(查)?规则[一二三四五六七八九十\d]+[：:]\s*/,
-          ""
-        ),
-      })
+      (ex) => {
+        // AI 倾向把正确答案放在 A，这里在服务端做一次 Fisher-Yates 随机打乱；
+        // answer 存的是完整文本、前端按文本比对，打乱后正确答案位置自然变化
+        const order = ex.options.map((_, i) => i);
+        for (let i = order.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [order[i], order[j]] = [order[j], order[i]];
+        }
+        return {
+          ...ex,
+          options: order.map((i) => ex.options[i]),
+          // 解析开头的「本题考规则X：」只是出题纪律标记，展示给学生前剥掉
+          explanation: ex.explanation.replace(
+            /^本题考(查)?规则[一二三四五六七八九十\d]+[：:]\s*/,
+            ""
+          ),
+        };
+      }
     );
     if (exercises.length === 0) {
       return NextResponse.json(
